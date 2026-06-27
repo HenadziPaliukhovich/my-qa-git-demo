@@ -1,0 +1,90 @@
+name: CI-CD
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - feature/**
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit checks
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify build output
+        run: |
+          test -f dist/index.html
+          test -f dist/style.css
+          test -f dist/app.js
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/
+
+  smoke_artifact:
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Smoke check artifact content
+        run: |
+          grep -q "QA Git Demo" dist/index.html
+          grep -q "UI smoke check passed" dist/app.js
+
+  deploy:
+    needs: smoke_artifact
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Simulate deploy
+        run: |
+          echo "Deploying application from main branch"
+          ls -la dist
+          echo "Deployment completed"
+
+  post_deploy_check:
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post deploy smoke simulation
+        run: |
+          echo "Running post-deploy smoke checks"
+          echo "Smoke checks passed"
