@@ -18,6 +18,10 @@ button {
   color: white;
   cursor: pointer;
 }
+button:disabled {
+  background: #6b7280;
+  cursor: not-allowed;
+}
 .pass {
   color: #1a7f37;
 }
