@@ -18,3 +18,9 @@ button {
   color: white;
   cursor: pointer;
 }
+.pass {
+  color: #1a7f37;
+}
+.fail {
+  color: #c62828;
+}
