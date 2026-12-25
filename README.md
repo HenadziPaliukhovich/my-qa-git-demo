@@ -25,7 +25,7 @@ PASS or FAIL for each:
 Requires Node.js (CI uses version 20). There are no dependencies to install.
 
 ```bash
-npm run lint    # check that app.js attaches an event listener
+npm run lint    # check JS syntax and that app.js attaches an event listener
 npm run test    # check the page title and success text, run unit tests
 npm run build   # copy app/ files to dist/
 ```
