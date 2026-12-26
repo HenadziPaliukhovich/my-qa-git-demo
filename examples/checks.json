@@ -15,7 +15,7 @@
     {
       "name": "Repository is public",
       "url": "/repos/HenadziPaliukhovich/my-qa-git-demo",
-      "json": ["private = false", "default_branch = main"]
+      "json": ["private = false", "name = my-qa-git-demo"]
     },
     {
       "name": "Unknown repository is not found",

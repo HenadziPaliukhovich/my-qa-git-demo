@@ -72,6 +72,15 @@ test('slow, stuck and huge answers fail', async () => {
   assert.equal((await run({ url: '/huge' })).detail, 'the answer is larger than 5 MB');
 });
 
+test('the result names the page that a redirect led to', async () => {
+  const passed = await run({ url: '/redirect' });
+  assert.equal(passed.passed, true);
+  assert.equal(passed.detail, `answered by ${base}/health after a redirect`);
+  assert.equal((await run({ url: '/redirect', status: '302' })).detail,
+    `status 200, expected 302; answered by ${base}/health after a redirect`);
+  assert.equal((await run({ url: '/health' })).detail, undefined);
+});
+
 test('a server that does not answer fails with the reason', async () => {
   assert.equal((await run({ url: 'http://127.0.0.1:1/' })).detail, 'no connection: bad port');
   const closed = http.createServer();
@@ -91,6 +100,30 @@ test('method, headers, body and variables are sent, secrets stay out of the resu
   assert.equal((await run(check)).detail, 'no value for KEY, TOKEN');
 });
 
+test('long and escaped secrets stay out of the result', async () => {
+  const check = { url: '/echo', headers: { 'X-Token': '${TOKEN}' }, json: ['token = other'], text: 'Welcome ${TOKEN}' };
+  for (const TOKEN of ['abcd'.repeat(60), 'pa"ss\\word']) {
+    assert.equal((await run(check, { variables: { TOKEN } })).detail,
+      'no text "Welcome ${TOKEN}" in the answer; token = other: got "${TOKEN}"');
+  }
+});
+
+test('variables work in expectations but not in names', async () => {
+  const check = {
+    name: 'Price ${LABEL}', url: '/health', text: '"${STATUS}"', json: ['status = "${STATUS}"', 'total = ${TOTAL}'],
+  };
+  assert.deepEqual(variableNames({ baseUrl: base, checks: [check] }), ['STATUS', 'TOTAL']);
+  assert.equal((await run(check, { variables: { STATUS: 'ok', TOTAL: '3' } })).passed, true);
+  assert.equal((await run(check, { variables: { STATUS: 'ok', TOTAL: '4' } })).passed, false);
+  const quoted = { url: '/echo', headers: { 'X-Token': '${TOKEN}' }, json: ['token = "${TOKEN}"'] };
+  assert.equal((await run(quoted, { variables: { TOKEN: 'pa"ss\\word' } })).passed, true);
+});
+
+test('a port can be a variable', async () => {
+  const { port } = new URL(base);
+  assert.equal((await run({ url: 'http://127.0.0.1:${PORT}/health' }, { variables: { PORT: port } })).passed, true);
+});
+
 test('JSON rules', () => {
   const data = { status: 'ok', total: 3, nested: { list: [{ id: 1 }, { id: 2 }] }, none: null, 'x-y': true };
   for (const rule of ['status', 'status = ok', 'status = "ok"', 'status != bad', 'total > 2', 'total <= 3', 'nested.list[1].id = 2',
@@ -102,6 +135,13 @@ test('JSON rules', () => {
   assert.equal(checkRule('status > 1', data), 'status > 1: got "ok"');
   assert.equal(checkRule('toString', data), 'JSON has no toString');
   assert.equal(checkRule('[1].id = 2', data.nested.list), null);
+  for (const rule of ['status == "ok"', 'status === ok', 'status !== bad', "status = 'ok'", 'status = “ok”',
+    'swapped = {"b":[{"d":2,"c":1}],"a":1}']) {
+    assert.equal(checkRule(rule, { ...data, swapped: { a: 1, b: [{ c: 1, d: 2 }] } }), null, rule);
+  }
+  for (const rule of ['status !== "ok"', 'status !== ok', "status != 'ok'", 'status != “ok”', 'nested.list[0] != {"id":1}']) {
+    assert.match(checkRule(rule, data), /: got /, rule);
+  }
   assert.throws(() => checkRule('= 5', data), /is not a JSON rule/);
   assert.throws(() => checkRule('total > many', data), /needs a number/);
 });
@@ -127,6 +167,10 @@ test('a file with mistakes lists all of them', () => {
   assert.throws(load([{ url: 'https://user:secret@example.com' }]), /Authorization header/);
   assert.throws(load([{ url: '/a', headers: { 'Bad header': 'x' } }]), /header Bad header is not valid/);
   assert.throws(load([{ url: '/a', maxMs: 'soon' }]), /maxMs must be a whole number/);
+  assert.throws(load([{ url: '/a', maxMS: 5, contains: 'x' }]), {
+    message: 'check 1: unknown field maxMS\ncheck 1: unknown field contains',
+  });
+  assert.throws(load([{ url: '/a' }], { timeout: 5 }), { message: 'unknown field timeout' });
   assert.throws(load([null]), /check 1 must be an object/);
   assert.throws(load([], { baseUrl: 'ftp://example.com' }), /must start with http/);
   assert.throws(load([], { version: 2 }), /version 2, this tool reads version 1/);
