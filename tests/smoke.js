@@ -179,6 +179,54 @@ test('own checks: form, CORS, secrets, history, export and import', { skip: Bool
   await context.close();
 });
 
+test('a finished run is not shown under another set', { skip: Boolean(process.env.SMOKE_URL) }, async () => {
+  const { context, page } = await openPage();
+  await page.route(`${apiUrl}/slow`, async (route) => {
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    await route.fulfill({ body: 'ok', headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await addCheck(page, { url: `${apiUrl}/slow` });
+  await page.click('#checkBtn');
+  await page.click('#duplicateBtn');
+  await page.waitForFunction(() => !document.getElementById('checkBtn').disabled);
+  assert.equal(await page.locator('#checklist li').count(), 0);
+  assert.equal(await page.isVisible('#noRuns'), true);
+  await page.selectOption('#setSelect', { label: 'My checks' });
+  assert.equal(await page.locator('#checklist li').count(), 5);
+  await context.close();
+});
+
+test('an open form does not overwrite what another tab changed', { skip: Boolean(process.env.SMOKE_URL) }, async () => {
+  const { context, page } = await openPage();
+  await addCheck(page, { name: 'First', url: `${apiUrl}/1` });
+  await addCheck(page, { name: 'Second', url: `${apiUrl}/2` });
+  await addCheck(page, { name: 'Third', url: `${apiUrl}/3` });
+  const other = await context.newPage();
+  await other.goto(url);
+  other.on('dialog', (dialog) => dialog.accept());
+
+  await page.click('[aria-label="Edit Second"]');
+  await page.fill('#checkForm [name=name]', 'Second, edited');
+  await other.click('[aria-label="Delete First"]');
+  await page.waitForFunction(() => document.querySelectorAll('#definitions li').length === 2);
+  await page.click('#checkForm button[type=submit]');
+  assert.match(await page.textContent('#checkForm .message'), /another tab/);
+  await page.click('#checkForm [data-close]');
+  assert.deepEqual(await page.locator('#definitions strong').allTextContents(), ['Second', 'Third']);
+
+  await other.click('#duplicateBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#setSelect option').length === 2);
+  await page.click('#settingsBtn');
+  await page.fill('#settingsForm [name=name]', 'Renamed');
+  await other.selectOption('#setSelect', { label: 'My checks' });
+  await other.click('#deleteSetBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#setSelect option').length === 1);
+  await page.click('#settingsForm button[type=submit]');
+  assert.match(await page.textContent('#settingsForm .message'), /another tab/);
+  assert.deepEqual(await other.locator('#setSelect option').allTextContents(), ['My checks (2)']);
+  await context.close();
+});
+
 test('the page works when opened as a file and shows the run saved by version 1', { skip: Boolean(process.env.SMOKE_URL) }, async () => {
   const context = await browser.newContext({ viewport: { width: 375, height: 700 } });
   const page = await context.newPage();

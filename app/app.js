@@ -136,7 +136,7 @@ function describeCheck(check, history) {
   const position = history.indexOf(shownRun);
   const change = changeSince(history[position + 1], check);
   const recent = history.slice(position, position + RECENT_RUNS)
-    .map((run) => run.checks.find(({ name }) => name === check.name)).filter(Boolean);
+    .map((run) => findCheck(run, check)).filter(Boolean);
   const failures = recent.filter(({ passed, blocked }) => !passed && !blocked).length;
   return [
     check.httpStatus && `status ${check.httpStatus}`,
@@ -268,7 +268,7 @@ async function run() {
   } finally {
     running = false;
   }
-  shownRun = {
+  const finished = {
     suite: set.name,
     date: new Date().toISOString(),
     page: window.location.href,
@@ -276,14 +276,20 @@ async function run() {
     browser: navigator.userAgent,
     checks,
   };
-  const saved = saveRun(window, shownRun, set.id);
+  const saved = saveRun(window, finished, set.id);
+  // Another set may have been added and opened during the run
+  if (state.selected === set.id) shownRun = finished;
   render();
   if (!saved) showMessage('The run was not saved in the history: this browser does not save data for the page.');
 }
 
 // --- Dialogs ----------------------------------------------------------------
 
-function openDialog(dialog, fields) {
+// What the open form was filled from. Another tab may change it before the form is saved.
+let edited = null;
+
+function openDialog(dialog, fields, index = null) {
+  edited = { setId: state.selected, index, check: JSON.stringify(currentSet().checks[index]) };
   const form = dialog.querySelector('form');
   for (const [name, value] of Object.entries(fields)) {
     const field = form.elements.namedItem(name);
@@ -301,6 +307,9 @@ function saveForm(dialog, apply) {
   const form = dialog.querySelector('form');
   const set = structuredClone(currentSet());
   try {
+    if (edited.setId !== set.id || edited.check !== JSON.stringify(set.checks[edited.index])) {
+      throw new Error('This was changed in another tab. Copy your text, press Cancel and open the form again.');
+    }
     apply(set, Object.fromEntries(new FormData(form)));
     Object.assign(currentSet(), normalizeSuite(set));
   } catch (error) {
@@ -317,10 +326,7 @@ function formNumber(text) {
   return text.trim() === '' ? null : Number(text);
 }
 
-let editedIndex = null;
-
 function openCheck(index = null) {
-  editedIndex = index;
   const check = currentSet().checks[index];
   element('checkDialogTitle').textContent = check ? 'Edit check' : 'Add check';
   element('checkDialog').querySelector('details').open = Boolean(check && (check.body || Object.keys(check.headers).length));
@@ -334,7 +340,7 @@ function openCheck(index = null) {
     json: check?.json.join('\n') ?? '',
     headers: Object.entries(check?.headers ?? {}).map(([name, value]) => `${name}: ${value}`).join('\n'),
     body: check?.body ?? '',
-  });
+  }, index);
 }
 
 function parseHeaders(text) {
@@ -346,7 +352,7 @@ function parseHeaders(text) {
 }
 
 function saveCheck(set, fields) {
-  const position = editedIndex ?? set.checks.length;
+  const position = edited.index ?? set.checks.length;
   const check = {
     ...fields,
     maxMs: formNumber(fields.maxMs),

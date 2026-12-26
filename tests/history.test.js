@@ -56,6 +56,15 @@ test('damaged history is ignored', () => {
   }
 });
 
+test('checks with the same name are told apart by their request', () => {
+  const get = { name: '/orders', method: 'GET', url: 'https://a.example/orders', passed: true };
+  const post = { ...get, method: 'POST', passed: false };
+  assert.equal(changeSince(run(0, [get, post]), post), '');
+  assert.equal(changeSince(run(0, [get, { ...post, passed: true }]), post), 'broken');
+  // The set was moved to another server
+  assert.equal(changeSince(run(0, [get]), { ...get, url: 'https://b.example/orders', passed: false }), 'broken');
+});
+
 test('outcome, average time and changes', () => {
   const failed = { name: 'A', passed: false, ms: 100 };
   const blocked = { name: 'B', passed: false, blocked: true };

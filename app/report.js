@@ -81,9 +81,15 @@ function deleteHistory(win, setId) {
   }
 }
 
+// The same check in another run. Two checks may share a name, then the request tells them apart.
+function findCheck(run, { name, method, url }) {
+  const named = run?.checks.filter((check) => check.name === name) ?? [];
+  return named.find((check) => check.method === method && check.url === url) ?? named[0];
+}
+
 // What changed for each check since the previous run: 'broken', 'fixed' or nothing
 function changeSince(previous, check) {
-  const before = previous?.checks.find(({ name }) => name === check.name);
+  const before = findCheck(previous, check);
   if (!before || before.passed === check.passed || before.blocked || check.blocked) return '';
   return check.passed ? 'fixed' : 'broken';
 }
@@ -162,6 +168,6 @@ function reportFileName(run, extension = 'md') {
 if (typeof module !== 'undefined') {
   module.exports = {
     LAST_RUN_KEY, HISTORY_KEY, HISTORY_LENGTH, hasPassed, runOutcome, checkLabel, averageMs, loadHistory, saveRun, loadRun,
-    deleteHistory, changeSince, formatReport, formatJUnit, reportFileName,
+    deleteHistory, findCheck, changeSince, formatReport, formatJUnit, reportFileName,
   };
 }
