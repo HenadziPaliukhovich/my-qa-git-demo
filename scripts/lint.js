@@ -1,7 +1,7 @@
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 
-for (const dir of ['app', 'scripts', 'tests']) {
+for (const dir of ['app', 'bin', 'scripts', 'tests']) {
   for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.js'))) {
     const { status } = spawnSync(process.execPath, ['--check', `${dir}/${file}`], { stdio: 'inherit' });
     if (status !== 0) {
