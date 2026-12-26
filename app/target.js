@@ -3,13 +3,16 @@
 const FILE_FORMAT = 'qa-smoke-checks';
 const FILE_VERSION = 1;
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+// id is added by the page to the sets that it saves
+const SUITE_FIELDS = ['format', 'version', 'id', 'name', 'baseUrl', 'environment', 'timeoutMs', 'checks'];
+const CHECK_FIELDS = ['name', 'url', 'method', 'headers', 'body', 'status', 'maxMs', 'text', 'json'];
 const DEFAULT_TIMEOUT_MS = 10000;
 const MAX_TIMEOUT_MS = 120000;
 const MAX_CHECKS = 200;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const PARALLEL_CHECKS = 4;
 
-const RULE = /^([\w$-]+(?:\.[\w$-]+|\[\d+\])*|(?:\[\d+\])(?:\.[\w$-]+|\[\d+\])*)\s*(?:(!=|>=|<=|=|>|<)\s*(.+))?$/;
+const RULE = /^([\w$-]+(?:\.[\w$-]+|\[\d+\])*|(?:\[\d+\])(?:\.[\w$-]+|\[\d+\])*)\s*(?:(!={1,2}|>=|<=|={1,3}|>|<)\s*(.+))?$/;
 
 // 'data.items[0].id = 5' -> { path: ['data', 'items', '0', 'id'], operator: '=', expected: 5 }
 function parseRule(rule) {
@@ -17,13 +20,16 @@ function parseRule(rule) {
   if (!match) {
     throw new Error(`"${rule}" is not a JSON rule, write for example: status = "ok"`);
   }
-  const [, path, operator, value] = match;
+  const [, path, sign, value] = match;
+  // == and !== are accepted as = and !=
+  const operator = sign?.replace(/=+$/, '=');
   let expected = value;
   if (operator) {
     try {
       expected = JSON.parse(value);
     } catch {
-      // Quotes around a word may be left out: status = ok
+      // Quotes around a word may be left out: status = ok. Phones turn straight quotes into curly ones.
+      expected = value.replace(/^['‘’“”](.*)['‘’“”]$/, '$1');
     }
     if (/[<>]/.test(operator) && typeof expected !== 'number') {
       throw new Error(`"${rule}" needs a number after ${operator}`);
@@ -32,8 +38,14 @@ function parseRule(rule) {
   return { path: path.match(/[\w$-]+/g), operator, expected };
 }
 
-// Returns a problem in words, or null if the data follows the rule
-function checkRule(rule, data) {
+// The same text for equal data, whatever the order of the fields is
+function canonical(data) {
+  return JSON.stringify(data, (key, value) => (value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
+}
+
+// Returns a problem in words, or null if the data follows the rule. hide() removes secrets from the received data.
+function checkRule(rule, data, hide = (text) => text) {
   const { path, operator, expected } = parseRule(rule);
   let actual = data;
   for (const key of path) {
@@ -42,7 +54,7 @@ function checkRule(rule, data) {
     }
     actual = actual[key];
   }
-  const same = JSON.stringify(actual) === JSON.stringify(expected);
+  const same = canonical(actual) === canonical(expected);
   const matches = {
     '=': () => same,
     '!=': () => !same,
@@ -51,7 +63,7 @@ function checkRule(rule, data) {
     '>=': () => typeof actual === 'number' && actual >= expected,
     '<=': () => typeof actual === 'number' && actual <= expected,
   };
-  return !operator || matches[operator]() ? null : `${rule}: got ${shorten(JSON.stringify(actual))}`;
+  return !operator || matches[operator]() ? null : `${rule}: got ${shorten(hide(JSON.stringify(actual)))}`;
 }
 
 function shorten(text, length = 120) {
@@ -65,7 +77,7 @@ function isExpectedStatus(expected, status) {
 }
 
 function variableNames(suite) {
-  const text = JSON.stringify([suite.baseUrl, suite.checks]);
+  const text = JSON.stringify([suite.baseUrl, suite.checks.map(({ name, ...check }) => check)]);
   return [...new Set([...text.matchAll(/\$\{([A-Za-z_]\w*)\}/g)].map(([, name]) => name))];
 }
 
@@ -79,9 +91,12 @@ function hideVariables(text, variables) {
     // Hiding a value like 1 would garble the report without protecting anything
     .filter(([, value]) => value?.length >= 4)
     .sort(([, a], [, b]) => b.length - a.length)
-    .reduce((result, [name, value]) => result
-      .replaceAll(value, `\${${name}}`)
-      .replaceAll(encodeURIComponent(value), `\${${name}}`), text);
+    .flatMap(([name, value]) => [value, escapeJson(value), encodeURIComponent(value), encodeURI(value)].map((form) => [name, form]))
+    .reduce((result, [name, form]) => result.replaceAll(form, `\${${name}}`), text);
+}
+
+function escapeJson(value) {
+  return JSON.stringify(value).slice(1, -1);
 }
 
 function resolveUrl(url, baseUrl) {
@@ -91,7 +106,8 @@ function resolveUrl(url, baseUrl) {
 
 function urlProblem(url) {
   try {
-    const { protocol, username, password } = new URL(fillVariables(url, new Proxy({}, { get: () => 'x' })));
+    const sample = url.replace(/:\$\{[A-Za-z_]\w*\}(?=[/?#]|$)/, ':1');
+    const { protocol, username, password } = new URL(fillVariables(sample, new Proxy({}, { get: () => 'x' })));
     if (!/^https?:$/.test(protocol)) return 'must start with http:// or https://';
     if (username || password) return 'must not contain a password, use an Authorization header';
     return null;
@@ -113,6 +129,11 @@ function normalizeSuite(data) {
   if (data.version !== undefined && data.version !== FILE_VERSION) {
     throw new Error(`The check set has version ${shorten(String(data.version), 40)}, this tool reads version ${FILE_VERSION}`);
   }
+  // A misspelled expectation would be skipped, and the check would pass without it
+  const rejectUnknown = (item, known, prefix = '') => {
+    for (const key of Object.keys(item)) if (!known.includes(key)) problems.push(`${prefix}unknown field ${shorten(key, 40)}`);
+  };
+  rejectUnknown(data, SUITE_FIELDS);
   if (data.checks.length > MAX_CHECKS) problems.push(`more than ${MAX_CHECKS} checks`);
 
   const text = (value, label, fallback = '') => {
@@ -142,6 +163,7 @@ function normalizeSuite(data) {
       problems.push(`${label} must be an object`);
       return null;
     }
+    rejectUnknown(item, CHECK_FIELDS, `${label}: `);
     const check = {
       name: text(item.name, `${label}: name`),
       url: text(item.url, `${label}: url`),
@@ -223,18 +245,19 @@ async function readText(response) {
   }
 }
 
-function findProblems(check, status, ms, body) {
+function findProblems(check, status, ms, body, hide) {
   const problems = [];
   if (!isExpectedStatus(check.status, status)) problems.push(`status ${status}, expected ${check.status}`);
   if (check.maxMs && ms > check.maxMs) problems.push(`took ${ms} ms, allowed ${check.maxMs} ms`);
-  if (check.text && !body.includes(check.text)) problems.push(`no text "${shorten(check.text)}" in the answer`);
+  if (check.text && !body.includes(check.text)) problems.push(`no text "${shorten(hide(check.text))}" in the answer`);
   if (check.json.length) {
+    let data;
     try {
-      const data = JSON.parse(body);
-      problems.push(...check.json.map((rule) => checkRule(rule, data)).filter(Boolean));
+      data = JSON.parse(body);
     } catch {
-      problems.push('the answer is not JSON');
+      return [...problems, 'the answer is not JSON'];
     }
+    problems.push(...check.json.map((rule) => checkRule(rule, data, hide)).filter(Boolean));
   }
   return problems;
 }
@@ -263,7 +286,8 @@ async function explainBrowserFailure(url, check, win, signal) {
 async function runCheck(check, suite, { variables = {}, win = null } = {}) {
   const template = resolveUrl(check.url, suite.baseUrl);
   const result = { name: check.name, passed: false, method: check.method, url: template };
-  const fail = (detail, extra = {}) => ({ ...result, ...extra, detail: hideVariables(detail, variables) });
+  const hide = (text) => hideVariables(text, variables);
+  const fail = (detail, extra = {}) => ({ ...result, ...extra, detail: hide(detail) });
 
   const missing = variableNames({ baseUrl: suite.baseUrl, checks: [check] }).filter((name) => !variables[name]);
   if (missing.length) return fail(`no value for ${missing.join(', ')}`);
@@ -292,8 +316,16 @@ async function runCheck(check, suite, { variables = {}, win = null } = {}) {
     Object.assign(result, { httpStatus: response.status });
     const body = await readText(response);
     result.ms = elapsed();
-    const problems = findProblems(check, response.status, result.ms, body);
-    return problems.length ? fail(problems.join('; ')) : { ...result, passed: true };
+    const quoted = Object.fromEntries(Object.entries(variables).map(([name, value]) => [name, value && escapeJson(value)]));
+    const expected = {
+      ...check, text: fillVariables(check.text, variables), json: check.json.map((rule) => fillVariables(rule, quoted)),
+    };
+    const problems = findProblems(expected, response.status, result.ms, body, hide);
+    // A login page instead of the requested one also answers 200. The query may hold tokens, so it is left out.
+    const { origin, pathname } = new URL(response.url || url);
+    const redirect = response.redirected ? [`answered by ${origin}${pathname} after a redirect`] : [];
+    if (problems.length) return fail([...problems, ...redirect].join('; '));
+    return { ...result, passed: true, ...(redirect.length && { detail: hide(redirect[0]) }) };
   } catch (error) {
     if (signal.aborted) return fail(`no complete answer within ${suite.timeoutMs} ms`);
     if (result.httpStatus) return fail(error.message);
