@@ -3,21 +3,133 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src http: https:; base-uri 'none'; form-action 'none'">
   <title>QA Git Demo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232457c5'/%3E%3Cpath d='M4 8.5l2.7 2.7L12 5.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
-    <h1>QA Git Demo</h1>
-    <p id="status">Version 1 of local demo app.</p>
-    <button id="checkBtn">Run UI Check</button>
-    <button id="downloadBtn" disabled>Download report</button>
-    <ul id="checklist"></ul>
-    <p id="result" role="status"></p>
-    <p id="lastRun"></p>
+    <header>
+      <h1>QA Git Demo</h1>
+      <p>Smoke checks of your pages and APIs, run from this browser. Nothing is sent anywhere except to the addresses you check.</p>
+    </header>
+
+    <div class="toolbar">
+      <label for="setSelect">Check set</label>
+      <select id="setSelect"></select>
+      <button type="button" id="checkBtn" class="primary">Run UI Check</button>
+      <button type="button" id="settingsBtn">Settings</button>
+      <button type="button" id="newSetBtn">New</button>
+      <button type="button" id="duplicateBtn">Duplicate</button>
+      <button type="button" id="importBtn">Import</button>
+      <button type="button" id="exportBtn">Export</button>
+      <button type="button" id="deleteSetBtn">Delete</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+    <p id="message" class="message" role="alert" hidden></p>
+
+    <div class="columns">
+      <section aria-labelledby="checksTitle">
+        <div class="title">
+          <h2 id="checksTitle">Checks</h2>
+          <button type="button" id="addBtn">Add check</button>
+        </div>
+        <p id="suiteInfo" class="muted"></p>
+        <ol id="definitions"></ol>
+        <p id="emptyHint" class="hint">No addresses yet. Add a page or an API endpoint to check its status, response time and content, or import a set from a file.</p>
+        <fieldset id="variables" hidden>
+          <legend>Values</legend>
+          <p class="muted">Kept until you close this tab, never saved to files or reports.</p>
+          <div id="variableFields"></div>
+        </fieldset>
+      </section>
+
+      <section aria-labelledby="resultsTitle">
+        <h2 id="resultsTitle">Results</h2>
+        <p id="result" role="status"></p>
+        <p id="lastRun" class="muted"></p>
+        <p id="noRuns" class="hint">Run the set to see the results here.</p>
+        <ul id="checklist"></ul>
+        <div class="toolbar">
+          <button type="button" id="downloadBtn" disabled>Download report</button>
+          <button type="button" id="junitBtn" disabled>Download JUnit</button>
+        </div>
+      </section>
+    </div>
+
+    <section id="historySection" aria-labelledby="historyTitle" hidden>
+      <div class="title">
+        <h2 id="historyTitle">History</h2>
+        <button type="button" id="clearHistoryBtn">Clear</button>
+      </div>
+      <p id="trend" class="muted"></p>
+      <div id="chart" aria-hidden="true"></div>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="historyTitle">
+        <table>
+          <thead><tr><th>Run</th><th>Result</th><th>Passed</th><th>Average time</th><th>Changes</th></tr></thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <p id="status">Version 2.0.0</p>
+      <p>A browser can read answers only from its own site and from servers that allow it (CORS). The command line tool runs the same exported set without this limit. <a href="https://github.com/HenadziPaliukhovich/my-qa-git-demo#command-line">How to use it</a></p>
+    </footer>
   </main>
+
+  <dialog id="checkDialog" aria-labelledby="checkDialogTitle">
+    <form id="checkForm" method="dialog" novalidate>
+      <h2 id="checkDialogTitle">Check</h2>
+      <label>Name <input name="name" maxlength="100" autocomplete="off" placeholder="Health"></label>
+      <label>Address <input name="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/health" required></label>
+      <div class="row">
+        <label>Method <select name="method"></select></label>
+        <label>Status <input name="status" autocomplete="off" placeholder="2xx" aria-describedby="statusHelp"></label>
+        <label>Slowest, ms <input name="maxMs" inputmode="numeric" autocomplete="off" placeholder="any"></label>
+      </div>
+      <p id="statusHelp" class="muted">Status: 200, 2xx or a list like 200, 404. Redirects are followed.</p>
+      <label>The answer contains text <input name="text" autocomplete="off"></label>
+      <label>JSON rules, one per line
+        <textarea name="json" rows="3" spellcheck="false" placeholder="status = &quot;ok&quot;&#10;items[0].id&#10;items.length &gt;= 1" aria-describedby="jsonHelp"></textarea></label>
+      <p id="jsonHelp" class="muted">A path alone checks that the field exists. Operators: = != &lt; &lt;= &gt; &gt;=.</p>
+      <details>
+        <summary>Request headers and body</summary>
+        <label>Headers, one per line
+          <textarea name="headers" rows="2" spellcheck="false" placeholder="Authorization: Bearer ${TOKEN}" aria-describedby="headersHelp"></textarea></label>
+        <p id="headersHelp" class="muted">Write secrets as ${NAME}: the page asks for the value and does not save it.</p>
+        <label>Body <textarea name="body" rows="3" spellcheck="false"></textarea></label>
+      </details>
+      <p class="message" role="alert" hidden></p>
+      <div class="buttons">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" data-close>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settingsDialog" aria-labelledby="settingsDialogTitle">
+    <form id="settingsForm" method="dialog" novalidate>
+      <h2 id="settingsDialogTitle">Set settings</h2>
+      <label>Name <input name="name" maxlength="100" autocomplete="off" required></label>
+      <label>Base URL <input name="baseUrl" autocomplete="off" spellcheck="false" placeholder="https://staging.example.com" aria-describedby="baseHelp"></label>
+      <p id="baseHelp" class="muted">Lets checks have short addresses like /health and be moved to another server at once.</p>
+      <label>Give up after, ms <input name="timeoutMs" inputmode="numeric" autocomplete="off"></label>
+      <label class="checkbox"><input type="checkbox" name="environment"> Also check this browser: page loaded, storage, network, screen width</label>
+      <p class="message" role="alert" hidden></p>
+      <div class="buttons">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" data-close>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="checks.js"></script>
+  <script src="target.js"></script>
   <script src="report.js"></script>
+  <script src="sets.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
