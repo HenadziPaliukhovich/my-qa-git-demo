@@ -1,0 +1,27 @@
+{
+  "format": "qa-smoke-checks",
+  "version": 1,
+  "name": "Example: GitHub",
+  "baseUrl": "https://api.github.com",
+  "environment": true,
+  "timeoutMs": 10000,
+  "checks": [
+    {
+      "name": "API answers quickly",
+      "url": "/zen",
+      "status": "200",
+      "maxMs": 3000
+    },
+    {
+      "name": "Repository is public",
+      "url": "/repos/HenadziPaliukhovich/my-qa-git-demo",
+      "json": ["private = false", "default_branch = main"]
+    },
+    {
+      "name": "Unknown repository is not found",
+      "url": "/repos/HenadziPaliukhovich/no-such-repository",
+      "status": "404",
+      "json": ["message = \"Not Found\""]
+    }
+  ]
+}
