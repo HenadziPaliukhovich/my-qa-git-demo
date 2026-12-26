@@ -13,7 +13,8 @@ for practising Git branching and CI/CD.
 Open `app/index.html` in a browser, then:
 
 1. **Add check** – enter an address and what to expect:
-   - status: `200`, `2xx` or a list like `200, 404`; `2xx` by default. Redirects are followed.
+   - status: `200`, `2xx` or a list like `200, 404`; `2xx` by default. Redirects are
+     followed, and the result names the page that answered;
    - the slowest acceptable answer in milliseconds, measured until the whole answer has arrived;
    - text that the answer contains;
    - JSON rules, one per line: `status = "ok"`, `items[0].id` (the field exists),
@@ -26,7 +27,7 @@ whole set moves from staging to production with one change. A set can also check
 itself: the page has loaded, `localStorage` works, the browser is online, the viewport is at
 least 320px wide.
 
-**Secrets.** Write a token in a header, address or body as `${TOKEN}`. The page asks for the
+**Secrets.** Write a token in a header, address, body, text or JSON rule as `${TOKEN}`. The page asks for the
 value, keeps it until you close the tab, and puts the placeholder in reports and exported
 files. A token written directly into a check is saved and exported like any other text.
 
@@ -53,7 +54,7 @@ Needs Node.js 20 or later. Export a set from the page, or start with
 [`examples/checks.json`](examples/checks.json):
 
 ```bash
-npx github:HenadziPaliukhovich/my-qa-git-demo checks.json
+npx github:HenadziPaliukhovich/my-qa-git-demo#main checks.json
 ```
 
 From a clone it is `node bin/smoke-check.js checks.json`.
@@ -72,7 +73,7 @@ itself are skipped.
 A GitHub Actions step after a deployment:
 
 ```yaml
-- run: npx --yes github:HenadziPaliukhovich/my-qa-git-demo checks.json --retries 2 --markdown - >> "$GITHUB_STEP_SUMMARY"
+- run: npx --yes github:HenadziPaliukhovich/my-qa-git-demo#main checks.json --retries 2 --markdown - >> "$GITHUB_STEP_SUMMARY"
   env:
     TOKEN: ${{ secrets.STAGING_TOKEN }}
 ```
@@ -102,7 +103,8 @@ A GitHub Actions step after a deployment:
 }
 ```
 
-Only `checks` and the `url` of each are required. A set has up to 200 checks, an answer may
+Only `checks` and the `url` of each are required. An unknown field is a mistake, so a typo cannot
+switch an expectation off. A set has up to 200 checks, an answer may
 be up to 5 MB, and four checks run at a time.
 
 ## Development

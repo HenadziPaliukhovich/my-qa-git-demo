@@ -37,6 +37,8 @@ function readOptions(argv) {
     });
     if (!values.help && !values.version && positionals.length !== 1) throw new Error('name one file with checks');
     if (!/^(\d|10)$/.test(values.retries)) throw new Error('--retries must be from 0 to 10');
+    const empty = ['base-url', 'markdown', 'junit'].find((name) => values[name] === '');
+    if (empty) throw new Error(`--${empty} is empty`);
     return { ...values, file: positionals[0] };
   } catch (error) {
     throw new UsageError(`${error.message}\n\n${HELP}`);

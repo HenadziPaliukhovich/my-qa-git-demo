@@ -88,6 +88,9 @@ test('exit code 2 for wrong options and files', async () => {
     [[file('wrong.json', { checks: [{ url: '/a' }] })], /url must be complete/],
     [[file('ok.json', { baseUrl: base, checks: [{ url: '/ok' }] }), '--junit', folder], /cannot write the report/],
     [['x', '--retries', 'many'], /--retries/],
+    // An unset variable in a CI step must not send the checks to the server named in the file
+    [['x', '--base-url', ''], /--base-url is empty/],
+    [['x', '--junit='], /--junit is empty/],
   ];
   for (const [args, message] of cases) {
     const { code, stderr } = await run(args);
@@ -100,6 +103,12 @@ test('help and version', async () => {
   assert.match((await run(['--help'])).stdout, /^Usage: qa-smoke-check/);
   assert.equal((await run(['--version'])).stdout.trim(), version);
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8').includes(`Version ${version}`));
+});
+
+test('documented commands name the branch with the tool', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const commands = readme.match(/github:HenadziPaliukhovich\/my-qa-git-demo\S*/g);
+  assert.deepEqual([...new Set(commands)], ['github:HenadziPaliukhovich/my-qa-git-demo#main']);
 });
 
 test('the example set is valid', () => {
