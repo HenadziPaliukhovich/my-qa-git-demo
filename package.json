@@ -1,10 +1,16 @@
 {
   "name": "my-qa-git-demo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "qa-smoke-check": "bin/smoke-check.js"
+  },
   "scripts": {
     "lint": "node scripts/lint.js",
-    "test": "node scripts/test.js && node --test tests/checks.test.js tests/report.test.js",
+    "test": "node scripts/test.js && node --test tests/checks.test.js tests/target.test.js tests/report.test.js tests/history.test.js tests/cli.test.js",
     "build": "node scripts/build.js",
     "smoke": "node --test tests/smoke.js"
   },
