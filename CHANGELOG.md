@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.1
+
+### Fixed
+
+- JSON rules with `==`, `!==`, single or curly quotes compare the value instead of passing or failing
+  every time; the order of fields in an object no longer matters.
+- A check set with an unknown field is rejected, so a misspelled expectation is not skipped.
+- The result names the page that answered after a redirect.
+- Placeholders work in the expected text, in JSON rules and as a port, and are put back in every part
+  of a report.
+- `--base-url`, `--markdown` and `--junit` with an empty value stop with exit code 2.
+- Checks with the same name are compared with their own previous result.
+- A run that finishes after you opened another set is not shown there, and an open form does not
+  overwrite changes from another tab.
+- The documented `npx` command and the help link point to the `main` branch.
+
 ## 2.0.0
 
 The page checks addresses that you choose, not only the browser it runs in.
