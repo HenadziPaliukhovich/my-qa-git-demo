@@ -12,17 +12,24 @@ PASS or FAIL for each:
 "UI smoke check passed" appears only if every check passes, otherwise the page shows
 "UI smoke check failed".
 
+"Download report" saves the results as a Markdown file with the date, page address,
+browser and viewport, ready to attach to a task or a pull request. The last run is kept
+in the browser and shown again when you reopen the page.
+
 ## Structure
 
 - `app/` – the page (HTML, CSS, JS)
 - `app/checks.js` – the smoke checks, separate from the page code so they can be unit tested
-- `tests/` – unit tests for the smoke checks
+- `app/report.js` – saving the last run and building the report
+- `tests/` – unit tests, and `smoke.js`, which uses the built page in a real browser
 - `scripts/` – Node.js scripts behind the npm commands
 - `.github/workflows/ci-cd.yml` – CI pipeline
 
 ## Usage
 
-Requires Node.js (CI uses version 20). There are no dependencies to install.
+To see the app, open `app/index.html` in a browser; nothing has to be installed.
+
+The npm commands require Node.js (CI uses version 20). These three need no dependencies:
 
 ```bash
 npm run lint    # check JS syntax and that app.js attaches an event listener
@@ -30,9 +37,27 @@ npm run test    # check the page title and success text, run unit tests
 npm run build   # copy app/ files to dist/
 ```
 
-To see the app, open `app/index.html` (or `dist/index.html` after a build) in a browser.
+The browser test needs Playwright and its Chromium, installed once:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run smoke   # open dist/ in Chromium, run the checks, download the report
+```
+
+To use a Chromium or Chrome that is already installed, set `CHROMIUM_PATH` to its
+executable instead of running `npx playwright install`.
 
 ## CI
 
-The pipeline runs lint, tests and build, then checks the built artifact. On `main` it
-also runs simulated deploy and post-deploy steps; nothing is actually deployed.
+On every push and pull request the pipeline runs lint, tests and build, then checks the
+built artifact: first its content, then in a real browser with `npm run smoke`.
+
+Nothing is published automatically. To publish the page to GitHub Pages, the repository
+owner has to:
+
+1. Select "GitHub Actions" as the source in Settings → Pages (needed once).
+2. Run the CI-CD workflow manually on `main` (Actions → CI-CD → Run workflow).
+
+The `deploy` job then publishes the tested artifact, and `post_deploy_check` runs the
+same browser test against the published address. In all other runs both are skipped.

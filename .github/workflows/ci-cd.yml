@@ -10,6 +10,11 @@ on:
     branches:
       - main
       - develop
+  # Manual run on main also publishes the page, see README
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   quality:
@@ -24,7 +29,7 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Lint
         run: npm run lint
@@ -40,6 +45,8 @@ jobs:
           test -f dist/index.html
           test -f dist/style.css
           test -f dist/app.js
+          test -f dist/checks.js
+          test -f dist/report.js
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
@@ -51,6 +58,14 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Download dist artifact
         uses: actions/download-artifact@v4
         with:
@@ -62,10 +77,26 @@ jobs:
           grep -q "QA Git Demo" dist/index.html
           grep -q "UI smoke check passed" dist/app.js
 
+      - name: Install browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Smoke check artifact in a browser
+        run: npm run smoke
+
   deploy:
     needs: smoke_artifact
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.pages.outputs.page_url }}
     steps:
       - name: Download dist artifact
         uses: actions/download-artifact@v4
@@ -73,18 +104,33 @@ jobs:
           name: web-dist
           path: dist
 
-      - name: Simulate deploy
-        run: |
-          echo "Deploying application from main branch"
-          ls -la dist
-          echo "Deployment completed"
+      - name: Upload page
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Publish to GitHub Pages
+        id: pages
+        uses: actions/deploy-pages@v4
 
   post_deploy_check:
     needs: deploy
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Post deploy smoke simulation
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install browser
         run: |
-          echo "Running post-deploy smoke checks"
-          echo "Smoke checks passed"
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Smoke check the published page in a browser
+        run: npm run smoke
+        env:
+          SMOKE_URL: ${{ needs.deploy.outputs.page_url }}
