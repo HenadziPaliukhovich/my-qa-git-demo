@@ -234,7 +234,8 @@ async function readText(response) {
   let size = 0;
   let text = '';
   for (;;) {
-    const { done, value } = await reader.read();
+    // The reasons that browsers and Node.js give, "network error" and "terminated", explain nothing
+    const { done, value } = await reader.read().catch(() => { throw new Error('the connection broke off in the middle of the answer'); });
     if (done) return text + decoder.decode();
     size += value.length;
     if (size > MAX_BODY_BYTES) {
@@ -298,6 +299,11 @@ async function runCheck(check, suite, { variables = {}, win = null } = {}) {
     return fail('browsers do not open http:// addresses from an https:// page. Run this set with the command line tool', { blocked: true });
   }
 
+  const headers = Object.entries(check.headers).map(([name, value]) => [name, fillVariables(value, variables)]);
+  // fetch() refuses such a header before it sends anything, which looks like a server that does not answer
+  const wrong = headers.find(([, value]) => /[^\t\x20-\x7E\x80-\xFF]/.test(value.trim()));
+  if (wrong) return fail(`the value of the header ${wrong[0]} has characters that a header cannot carry, only Latin ones are allowed`);
+
   const signal = AbortSignal.timeout(suite.timeoutMs);
   const request = win ? win.fetch.bind(win) : fetch;
   const start = performance.now();
@@ -305,7 +311,7 @@ async function runCheck(check, suite, { variables = {}, win = null } = {}) {
   try {
     const response = await request(url, {
       method: check.method,
-      headers: Object.fromEntries(Object.entries(check.headers).map(([name, value]) => [name, fillVariables(value, variables)])),
+      headers: Object.fromEntries(headers),
       body: check.body ? fillVariables(check.body, variables) : undefined,
       // The same conditions for everyone: no cookies of the person who runs the check and no cached answers
       cache: 'no-store',

@@ -22,6 +22,9 @@ test.before(async () => {
       setTimeout(() => response.end('late'), 400);
     } else if (pathname === '/stuck') {
       response.write('first part');
+    } else if (pathname === '/cut') {
+      response.writeHead(200, { 'Content-Length': 100 });
+      response.write('first part', () => response.destroy());
     } else if (pathname === '/huge') {
       response.on('error', () => {});
       response.end(Buffer.alloc(6 * 1024 * 1024, 'x'));
@@ -88,6 +91,24 @@ test('a server that does not answer fails with the reason', async () => {
   const { port } = closed.address();
   await new Promise((resolve) => { closed.close(resolve); });
   assert.equal((await run({ url: `http://127.0.0.1:${port}/` })).detail, 'no connection: ECONNREFUSED');
+});
+
+test('an answer that breaks off says so', async () => {
+  const [result] = await runSuite(normalizeSuite({ checks: [{ url: `${base}/cut` }] }));
+  assert.equal(result.passed, false);
+  assert.equal(result.detail, 'the connection broke off in the middle of the answer');
+});
+
+test('a header that cannot be sent is named instead of blaming the server', async () => {
+  const checks = [{ url: `${base}/echo`, headers: { 'X-Token': '${TOKEN}' } }];
+  const run = async (options) => (await runSuite(normalizeSuite({ checks }), options))[0];
+  for (const win of [null, { navigator: { onLine: true }, location: { protocol: 'https:', origin: 'https://page.example' }, fetch }]) {
+    const result = await run({ variables: { TOKEN: 'пароль' }, win });
+    assert.match(result.detail, /^the value of the header X-Token has characters/);
+    assert.ok(!result.blocked);
+    assert.ok(!result.detail.includes('пароль'));
+  }
+  assert.equal((await run({ variables: { TOKEN: 'caf\u00e9 ' } })).passed, true);
 });
 
 test('method, headers, body and variables are sent, secrets stay out of the result', async () => {

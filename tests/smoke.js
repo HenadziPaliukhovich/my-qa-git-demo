@@ -179,6 +179,20 @@ test('own checks: form, CORS, secrets, history, export and import', { skip: Bool
   await context.close();
 });
 
+test('the name of a check without a name follows its address', { skip: Boolean(process.env.SMOKE_URL) }, async () => {
+  const { context, page } = await openPage();
+  const names = () => page.locator('#definitions strong').allInnerTexts();
+  await page.click('#addBtn');
+  await page.fill('#checkForm [name=url]', `${apiUrl}/old`);
+  await page.click('#checkForm button[type=submit]');
+  assert.deepEqual(await names(), [`${apiUrl}/old`]);
+  await page.click('#definitions >> text=Edit');
+  await page.fill('#checkForm [name=url]', `${apiUrl}/new`);
+  await page.click('#checkForm button[type=submit]');
+  assert.deepEqual(await names(), [`${apiUrl}/new`]);
+  await context.close();
+});
+
 test('a finished run is not shown under another set', { skip: Boolean(process.env.SMOKE_URL) }, async () => {
   const { context, page } = await openPage();
   await page.route(`${apiUrl}/slow`, async (route) => {

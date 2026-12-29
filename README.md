@@ -41,7 +41,8 @@ A page can read answers only from its own site and from servers that allow it wi
 headers. Everything else is shown as BLOCKED, neither passed nor failed: the server answered,
 but the browser hides the status and the content. A preflight request that fails with an error
 looks the same. An `https://` page also cannot open `http://` addresses, except on this computer,
-and Chrome asks for permission before a published page reaches your local network.
+and Chrome asks for permission before a published page reaches your local network. Headers
+that browsers keep for themselves, such as `Cookie`, `Host` and `Origin`, are left out of the request.
 
 To tell a blocked answer from a dead server the page asks for the address once more with GET.
 Requests with other methods are never repeated.
