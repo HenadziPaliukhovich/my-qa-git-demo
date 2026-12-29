@@ -331,7 +331,8 @@ function openCheck(index = null) {
   element('checkDialogTitle').textContent = check ? 'Edit check' : 'Add check';
   element('checkDialog').querySelector('details').open = Boolean(check && (check.body || Object.keys(check.headers).length));
   openDialog(element('checkDialog'), {
-    name: check?.name ?? '',
+    // A check without a name is called by its address. It must follow the address when that is changed.
+    name: check && check.name !== check.url ? check.name : '',
     url: check?.url ?? '',
     method: check?.method ?? 'GET',
     status: check?.status ?? '2xx',

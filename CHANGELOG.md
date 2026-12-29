@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A header value that cannot be sent, for example with Cyrillic letters, is named in the result. Before,
+  the page said that the server blocks the answer.
+- An answer that breaks off is reported in words instead of "terminated" or "Network error".
+- A check without a name keeps following its address when you change the address.
+
 ## 2.0.1
 
 ### Fixed
